@@ -16,6 +16,11 @@ const { spawn } = require('child_process');
 const BASE_FOLDER = 'C:\\MuseWorkspaces';
 const LINK_USER = 'muselink';
 const APP_VERSION = '1.0.0';
+// Fallback agent public key bundled in scripts/setup.ps1. When the user
+// pastes their own Muse's public key in the wizard, run-setup replaces
+// this literal in the script text before running it.
+const DEFAULT_AGENT_KEY = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOWdgbAAkcpiTcE8qv4cGUtGO0nBg5//4PoNi13RrxBb hatch';
+const AGENT_KEY_RE = /^ssh-(ed25519|rsa|ecdsa-sha2-nistp(256|384|521))\s+\S+/;
 
 // ---- settings (userData/muse-link-settings.json; separate from the wrapper) ----
 function settingsPath() { return path.join(app.getPath('userData'), 'muse-link-settings.json'); }
@@ -60,7 +65,9 @@ async function getLinkStatus() {
     "$key = Test-Path 'C:\\Users\\" + LINK_USER + "\\.ssh\\authorized_keys'",
     "$logText = Get-Content 'C:\\ProgramData\\MuseLink\\setup.log' -Raw -ErrorAction SilentlyContinue",
     "if ($logText) { $ri = $logText.LastIndexOf('Public key: registered'); $vi = $logText.LastIndexOf('authorized_keys removed'); if ($ri -ge 0 -and $ri -gt $vi) { $key = $true } elseif ($vi -gt $ri) { $key = $false } }",
-    "@{ tailscaleInstalled=$ts; sshdRunning=$sshd; baseFolderExists=$base; linkUserExists=$usr; keyRegistered=$key } | ConvertTo-Json -Compress",
+    "$tsExe = 'C:\\\\Program Files\\\\Tailscale\\\\tailscale.exe'",
+    "$ip = if (Test-Path $tsExe) { (& $tsExe ip -4 2>$null | Select-Object -First 1) } else { '' }",
+    "@{ tailscaleInstalled=$ts; sshdRunning=$sshd; baseFolderExists=$base; linkUserExists=$usr; keyRegistered=$key; tailscaleIp=$ip } | ConvertTo-Json -Compress",
   ].join('; ');
   const r = await runPowerShell(script, false);
   try { return Object.assign({ platform: 'win32' }, JSON.parse(r.out.trim().split('\n').pop())); }
@@ -156,8 +163,19 @@ ipcMain.handle('link:save-settings', (_e, patch) => {
 function readBundledScript(name) {
   return fs.readFileSync(path.join(__dirname, 'scripts', name), 'utf8');
 }
-ipcMain.handle('link:run-setup', async () => {
-  try { return await runPowerShell(readBundledScript('setup.ps1'), true); }
+function setupScript() {
+  let script = readBundledScript('setup.ps1');
+  const key = String(loadSettings().agentPublicKey || '').trim();
+  if (AGENT_KEY_RE.test(key)) script = script.split(DEFAULT_AGENT_KEY).join(key);
+  return script;
+}
+ipcMain.handle('link:run-setup', async (_e, key) => {
+  const k = String(key || '').trim();
+  if (k) {
+    if (!AGENT_KEY_RE.test(k)) return { ok: false, out: '', err: 'invalid-key' };
+    saveSettings({ agentPublicKey: k });
+  }
+  try { return await runPowerShell(setupScript(), true); }
   catch (e) { return { ok: false, out: '', err: String(e) }; }
 });
 ipcMain.handle('link:run-revoke', async () => {

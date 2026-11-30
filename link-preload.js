@@ -6,7 +6,7 @@ contextBridge.exposeInMainWorld('link', {
   getStatus: () => ipcRenderer.invoke('link:get-status'),
   getVersion: () => ipcRenderer.invoke('link:get-version'),
   saveSettings: (patch) => ipcRenderer.invoke('link:save-settings', patch),
-  runSetup: () => ipcRenderer.invoke('link:run-setup'),
+  runSetup: (key) => ipcRenderer.invoke('link:run-setup', key),
   runRevoke: () => ipcRenderer.invoke('link:run-revoke'),
   openTailscale: () => ipcRenderer.invoke('link:open-tailscale'),
   openExternal: (url) => ipcRenderer.invoke('link:open-external', url),

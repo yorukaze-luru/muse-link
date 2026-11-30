@@ -36,6 +36,8 @@
 <div class="step" id="s2">
   <h2>2. 自動セットアップを実行</h2>
   <p>次を自動で行います: Tailscaleのインストール（winget）、Windows標準OpenSSHサーバーの有効化と自動起動、接続専用ユーザー <code>muselink</code> の作成、Museの公開鍵の登録、土台フォルダの作成と権限設定。</p>
+  <p>接続する Muse が表示した<strong>公開鍵</strong>（ssh-ed25519 で始まる1行）をここに貼ってください。その Muse 専用の鍵が登録されます。空欄のまま実行すると、標準の鍵が登録されます。</p>
+  <textarea id="agentKey" rows="3" style="width:100%;box-sizing:border-box;font-size:11px;padding:8px;border:1px solid #ccc;border-radius:8px;" placeholder="ssh-ed25519 AAAA... （Muse が表示した公開鍵を貼り付け）"></textarea>
   <p class="warn">途中で管理者権限の許可（UAC）が1回出ます。それが唯一の手動操作です。</p>
   <button id="runSetup">自動セットアップを実行</button>
   <span id="setupMsg"></span>
@@ -79,16 +81,24 @@
   async function refreshLog() {
     try { const t = await window.link.setupLog(); if (t) $('log').textContent = t; $('log').scrollTop = $('log').scrollHeight; } catch {}
   }
-  window.link.getSettings().then((s) => { if (s.agentAutoStart === false) $('autoStart').checked = false; });
+  window.link.getSettings().then((s) => {
+    if (s.agentAutoStart === false) $('autoStart').checked = false;
+    if (s.agentPublicKey) $('agentKey').value = s.agentPublicKey;
+  });
   $('saveAuto').onclick = async () => {
     await window.link.saveSettings({ agentAutoStart: $('autoStart').checked });
     $('autoMsg').innerHTML = ' <span class="ok">保存しました</span>';
   };
   $('runSetup').onclick = async () => {
+    const key = $('agentKey').value.trim();
+    if (key && !/^ssh-(ed25519|rsa|ecdsa-sha2-nistp(256|384|521))\s+\S+/.test(key)) {
+      $('setupMsg').innerHTML = ' <span class="warn">公開鍵の形式が違うようです（ssh-ed25519 で始まる1行を貼ってください）</span>';
+      return;
+    }
     $('runSetup').disabled = true;
     $('setupMsg').textContent = ' 実行中... UACが出たら許可してください';
     logTimer = setInterval(refreshLog, 1500);
-    const r = await window.link.runSetup();
+    const r = await window.link.runSetup(key);
     clearInterval(logTimer); await refreshLog();
     let logText = '';
     try { logText = await window.link.setupLog(); } catch {}
